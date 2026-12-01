@@ -1,0 +1,15 @@
+问题1：pnpm run dev:wps 中断的时候有 failed: 
+^C
+[dev] 关闭中（Ctrl-C）...
+[proxy] 进程退出 code=null signal=SIGINT
+[static] 进程退出 code=null signal=SIGINT
+[ELIFECYCLE] Command failed.
+需要修复吗？
+
+问题2：在文晓舟面板已弹出显示的情况下，手动聚焦另一个软件的窗口把它盖住，再点击WPS顶部工具栏的打开文晓舟按钮，面板没有到前面来还是被盖住的，这个需要改进一下，比如如果面板已打开又点击打开文晓舟按钮，则先隐藏再在原位置显示？是否可行，有无更好的方案？
+
+问题4：改进
+支持读取嵌入图像并用模型分析内容。
+
+问题4：改进
+wps_get_outline 取的是标题样式的段落内容，如果某个段落的样式是正文但设置了大纲级别比如4级，WPS的导航窗格能显示，但是wps_get_outline 取不到。
