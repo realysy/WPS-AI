@@ -1,10 +1,14 @@
-- [ ] 问题1：pnpm run dev:wps 中断的时候有 failed: 
+- [x] 问题1：pnpm run dev:wps 中断的时候有 failed: 
 ^C
 [dev] 关闭中（Ctrl-C）...
 [proxy] 进程退出 code=null signal=SIGINT
 [static] 进程退出 code=null signal=SIGINT
 [ELIFECYCLE] Command failed.
 需要修复吗？
+  → 不用修（2026-12-02）。这个 130 来自包在脚本外层的 sh：POSIX 下非交互 shell 在等待子进程时收到
+    SIGINT，即使子进程正常退出也会按 130 结束，pnpm 就把它报成 [ELIFECYCLE]。tools/dev.js 自己的
+    清理、停子进程、释放端口都正常（实测退出码 0、无残留进程/端口）。能归零的写法只有 exec / trap，
+    而 cmd.exe 都不支持，为这行提示去按平台分叉脚本不值当。看到这行可以直接忽略。
 
 - [ ] 问题2：在文晓舟面板已弹出显示的情况下，手动聚焦另一个软件的窗口把它盖住，再点击WPS顶部工具栏的打开文晓舟按钮，面板没有到前面来还是被盖住的，这个需要改进一下，比如如果面板已打开又点击打开文晓舟按钮，则先隐藏再在原位置显示？是否可行，有无更好的方案？
 
