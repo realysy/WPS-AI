@@ -1,0 +1,137 @@
+需求：处理问题1，使支持读取嵌入在文档中的图像并输入给模型用模型分析内容，比如在修改文档内容的时候可能需要检查是否需要更新图像。看当前实现是否有这个功能，如果不支持可参考官方文档 @docs/WPS 开发平台 开发者文档 _ Office 插件/WPS 加载项开发文档/加载项概述.md 或其它公开资料
+状态：方案已确定，尚未实现
+范围：仅 WPS 文字（Writer）
+分支：personal（仅本地 commit；push / PR 前先确认）
+
+## 现状
+
+- `wps_read_document` 读到图片时只输出 `[图片N]` 占位符（`js/preserve-objects.js`），
+  模型只知道"这里有张图"，看不到图片内容。
+- 现有 `image_url` 多模态链路只覆盖用户手动上传/粘贴的附件（`app.js` 的 pendingAttachments），
+  文档内嵌图片从未进入该链路。
+- 因此"修改正文时检查配图是否需要更新"目前无法做到，模型只能猜。
+
+## 可用 API（已查证）
+
+官方桌面 JSAPI 文档确认：
+
+- `InlineShape.SaveAsPicture(FileName)`：把单个内嵌形状另存为图片文件，格式由扩展名决定（.png/.jpg）
+  文档：https://open.wps.cn/documents/app-integration-dev/wps365/client/wpsoffice/jsapi/wps/InlineShape/member/SaveAsPicture
+- `Shape.SaveAsPicture(FileName)`：浮动形状同理
+  文档：https://open.wps.cn/documents/app-integration-dev/wps365/client/wpsoffice/jsapi/wps/Shape/member/SaveAsPicture
+
+WPS 12.1 的 `libwpsapi.so` 中存在 `KyWpsInlineShape::SaveAsPicture` / `KyWpsShape::SaveAsPicture` 实现。
+
+可复用基础设施：
+
+- 代理服务 `RENDER_DIR`（`~/.lingxi-ai/render`）、`/load-local-file`（读文件为 base64）
+- 5 个 provider（openai / anthropic / gemini / codex / openai-responses）均已支持
+  user 消息里的 `image_url` part 转换
+- 面板内已有 canvas 图像处理能力，可做缩放
+
+## 方案
+
+### 1. 新增只读工具 `wps_list_images`（hosts: wps）
+
+列出文档内可读图片（内嵌 `doc.InlineShapes` + 浮动 `doc.Shapes` 中 Type=13/11），
+按文档位置排序。每项返回：
+
+- `index`：1 起，`wps_read_image` 用它
+- `kind`：inline / floating
+- `width` / `height`（pt）、`alt`、`title`
+- `paragraphIndex`、`nearbyText`（所在段落文本）
+- `caption`（下一段非空文本，通常是"图 1 …"）
+- `page`（能取到页码就带）
+- `inSelection`（是否与当前选区相交）
+
+参数：`paragraphRange` 过滤、`offset` / `limit` 分页（默认 30，防上下文爆炸）。
+
+### 2. 新增只读工具 `wps_read_image`（hosts: wps）
+
+参数：`index` 或 `indexes`（一次合计最多 3 张）。
+
+流程：
+
+1. 读当前模型能力（`WpsAiCapabilities.getCapabilities(model, providerId)`）；
+   不支持 image 直接返回可行动错误（提示换模型 / 开能力覆盖），不发请求；
+2. `POST /doc-image-target` 拿临时路径（`~/.lingxi-ai/render/doc-images/xxx.png`，唯一名）；
+3. `InlineShape/Shape.SaveAsPicture(path)` 导出；
+4. `POST /doc-image-read` 读回 base64 并删除临时文件（读失败也删）；
+5. canvas 缩到长边 ≤1400px（超出转 JPEG 0.85），生成 dataUrl；
+6. 放入"本轮图片队列"，工具结果只返回元数据（不返回 base64）。
+
+索引越界返回明确错误 + 当前图片总数，并提示先调 `wps_list_images`。
+
+### 3. provider 注入（新增 `js/providers/tool-images.js`）
+
+队列 API：`queue / drain / clear / buildMessage`。各 provider 在工具批次执行完后取走队列：
+
+- OpenAI / Anthropic / Codex / Responses：追加一条 user 消息
+  `{ role:"user", content:[{type:"text",...},{type:"image_url",image_url:{url:dataUrl}}] }`
+- Gemini：必须 user/model 严格交替，把 `inlineData` 合并进同一条 tool-response user 轮
+- 每轮 turn 开始清空队列，避免中止轮次把图片漏到下一轮
+- `main.js` 加载顺序：放在 `providers/registry.js` 之后、各 provider 之前
+
+### 4. 代理新增两个端点（tools/proxy-server.js）
+
+- `POST /doc-image-target` `{ext}` → `{path}`，只生成路径不写文件，目录 `RENDER_DIR/doc-images/`
+- `POST /doc-image-read` `{path}` → `{base64, mediaType, size}`：
+  - 校验 realpath 必须在 `doc-images/` 内
+  - 大小上限 32MB
+  - 读取后立即 `unlink`（成功/失败都删）
+  - 文件刚写完可能未刷新：读不到时短重试（约 3 × 120ms）
+
+### 5. 提示词
+
+- Writer 系统提示新增：任务涉及图片内容（理解图片、核对配图与正文、判断图片是否过时）时，
+  先 `wps_list_images`，再 `wps_read_image`；一次最多 3 张，只读与任务相关的图；
+  不要凭空猜测图片内容。
+- `wps_read_document` 描述里指向这两个工具，并说明 `[图片N]` 编号与 `wps_list_images.index`
+  不是同一套编号（后者以工具返回为准）。
+
+## 已确认的决策
+
+- 本次只做 WPS 文字（Writer）；PPT / 表格图片后续单独处理
+- "直接操作"模式（默认）下**不额外弹确认**，模型按需调用
+- 每次最多 3 张，长边 ≤1400px
+- 纯只读：不改文档、不触发备份 / 改动记录（工具名含 `_read_` / `_list_`，history 自动判只读）
+- 图片会发送给当前模型服务商（在工具描述与系统提示中明示）
+
+## 边界 / 风险
+
+- v1 覆盖：正文内嵌图片 + 浮动图片
+- v1 不覆盖：页眉页脚 / 文本框内图片、表格单元格内嵌 DISPIMG（Excel 特有）
+- 老版本 WPS 没有 `SaveAsPicture`：明确报"当前版本不支持导出内嵌图片"，
+  备选 `Document.SaveCopyAs(tmp.docx) + 解压 word/media` 兜底暂不做（更重、映射复杂）
+- 能力检测按模型名正则 + models.dev/用户覆盖；误判时用户可在能力覆盖里改
+- 工具结果不含 base64，避免污染上下文和工具日志；聊天时间轴暂不显示缩略图
+
+## 验证计划
+
+单测：
+
+- `wps_list_images`：排序、元数据、分页、无图、选区标记
+- `wps_read_image`：索引越界、indexes 上限、非多模态模型拒绝、
+  `SaveAsPicture` 缺失、代理读失败、临时文件删除
+- `tool-images` 队列：queue/drain/clear/上限
+- 5 个 provider：工具批次后请求体出现 `image_url` / `inlineData` / `input_image`
+- 全量 `node --test test/*.test.js` + `npx eslint main.js js tools test`
+
+实机（`pnpm run dev:wps`）：
+
+- 含内嵌图 + 浮动图的文档：问"看一下文档里的图 / 检查配图是否过时"，
+  确认模型能描述图片内容
+- 只改正文、不需要看图的任务不触发读图
+- 非视觉模型下调用得到明确提示
+- 面板草稿、图片位置、文档内容不受影响
+
+## 实现清单
+
+1. `js/providers/tool-images.js`（新）+ `main.js` 加载
+2. `js/hosts/writer.js`：`listDocumentImages` / `exportDocumentImage`
+3. `js/tools/writer.js`：注册 `wps_list_images` / `wps_read_image` + canvas 缩放
+4. `tools/proxy-server.js`：`/doc-image-target` / `/doc-image-read`
+5. 5 个 provider：工具批次后注入图片消息（Gemini 同轮）
+6. `js/app.js`：系统提示 + 每轮清空图片队列
+7. 测试 + `CHANGELOG.md`
+8. 完成后删除 `TODO` 里对应条目（整段删除，不只打钩）
