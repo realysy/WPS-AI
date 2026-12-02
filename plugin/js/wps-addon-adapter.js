@@ -1205,30 +1205,16 @@
   // 浮动面板被别的窗口盖住后，再点 ribbon「打开文小舟」时宿主不会把它提到前面：
   // TaskPane 只有 Visible / DockPosition / 尺寸这些属性，没有 Activate / SetFocus；
   // 而 Visible 原本就是 true，复用逻辑什么都不做，面板自然还在后面。
-  //
-  // 实测：只切 Visible（隐藏再显示）能让窗口重新 map，但仍会被压在 WPS 主窗口下面。
-  // WPS 唯一会把浮动窗格「重新 map + 激活」的时机是 DockPosition 从停靠切到浮动：
-  // 内部会走 showNormal() + activateWindow()，首次创建时窗格能出现在最前也是靠这一步。
-  // 浮动→浮动是 no-op，所以这里在隐藏状态下先把窗格落一次右侧停靠、再切回浮动，
-  // 让宿主重新激活它；最后把用户拖出来的位置和尺寸原样写回去。
+  // 这里用 WPS 唯一支持的办法：先隐藏、再按原位置/原尺寸显示一次 —— 相当于让宿主
+  // 重新 map 这个窗口，窗口管理器会把它抬到最前。
   //
   // 只处理 Linux 浮动窗格（DockPosition=4）。停靠窗格是主窗口的一部分，点 ribbon 时
-  // 主窗口到前它自然就在前面，不需要也不应该做这套动作。
-  // 只切 Visible / DockPosition，不新建 TaskPane/CEF 页面（否则会回到连续开关白屏的
-  // 老问题），也不动窗格里的网页内容（草稿、滚动位置都还在）。
+  // 主窗口到前它自然就在前面，不需要也不应该 hide/show。
+  // 只切 Visible，不新建 TaskPane/CEF 页面（否则会回到连续开关白屏的老问题）。
   const PANE_RAISE_HIDE_MS = 60;
-  const PANE_RAISE_DOCK_MS = 40;
-  const PANE_DOCK_RIGHT = 2;
-  const PANE_DOCK_FLOATING = 4;
-  let _paneRaise = { timer: 0, timer2: 0, at: 0 };
-  // 重浮流程进行中窗格是隐藏的：此时的 ribbon 连点不能被当成「首次显示」直接切 Visible，
-  // 否则会中途把窗口亮出来，打乱 hide → 停靠 → 浮动 的时序。
-  function isPaneRaiseInFlight() {
-    return !!(_paneRaise.timer || _paneRaise.timer2);
-  }
+  let _paneRaise = { timer: 0, at: 0 };
   function raiseFloatingTaskPane(pane, tag) {
     if (!pane || !preferFloatingTaskPane()) return false;
-    if (isPaneRaiseInFlight()) return true;
     let visible = false;
     try {
       const v = pane.Visible;
@@ -1241,9 +1227,9 @@
     try { dock = Number(pane.DockPosition); } catch (e) { dock = null; }
     // WPS 不支持浮动时会退化成停靠：这种窗格跟着主窗口即可。
     // DockPosition 读不到时按浮动处理（Linux 上窗格本来就是我们按 4 创建的）。
-    if (Number.isFinite(dock) && dock !== PANE_DOCK_FLOATING) return false;
+    if (Number.isFinite(dock) && dock !== 4) return false;
     const now = Date.now();
-    if (_paneRaise.timer || _paneRaise.timer2) return true; // 已经在重浮流程里
+    if (_paneRaise.timer) return true;       // 已经在隐藏/显示中
     if (now - _paneRaise.at < 800) return true; // 快速连点只抬一次
 
     // 记住用户自己拖出来的位置和大小；重新显示时原样恢复
@@ -1265,11 +1251,11 @@
     _paneRaise.at = now;
     traceStatic("adapter.raiseFloatingPane.hide", tag || "");
 
-    const showAgain = () => {
+    _paneRaise.timer = setTimeout(() => {
+      _paneRaise.timer = 0;
       try {
-        // 停靠 → 浮动：宿主在这里 showNormal() + activateWindow()，把窗格重新提到前面。
-        // 个别版本还会把浮动窗格落回默认尺寸，所以随后再写回用户原来的几何值。
-        try { pane.DockPosition = PANE_DOCK_FLOATING; } catch (e) {}
+        // 个别版本重新显示会把浮动窗格落回停靠/默认尺寸，这里恢复原来的状态
+        try { if (Number(pane.DockPosition) !== 4) pane.DockPosition = 4; } catch (e) {}
         if (geo) {
           try { if (Number.isFinite(geo.width) && "Width" in pane) pane.Width = geo.width; } catch (e) {}
           try { if (Number.isFinite(geo.height) && "Height" in pane) pane.Height = geo.height; } catch (e) {}
@@ -1278,27 +1264,10 @@
         }
         pane.Visible = true;
         traceStatic("adapter.raiseFloatingPane.show", tag || "");
-        debugLog("raiseFloatingPane", { via: tag || "", dock: PANE_DOCK_FLOATING });
+        debugLog("raiseFloatingPane", { via: tag || "", dock: 4 });
       } catch (e) {
         debugLog("raiseFloatingPane.failed", { via: tag || "", message: e?.message || String(e) });
       }
-    };
-
-    _paneRaise.timer = setTimeout(() => {
-      _paneRaise.timer = 0;
-      // 先落一次停靠（隐藏状态下，用户看不到中间的停靠过程），再切回浮动触发重激活
-      try {
-        pane.DockPosition = PANE_DOCK_RIGHT;
-        traceStatic("adapter.raiseFloatingPane.dock", tag || "");
-      } catch (e) {
-        // 个别版本不允许在隐藏状态下改停靠位置：直接重浮一次，至少回到正常显示
-        showAgain();
-        return;
-      }
-      _paneRaise.timer2 = setTimeout(() => {
-        _paneRaise.timer2 = 0;
-        showAgain();
-      }, PANE_RAISE_DOCK_MS);
     }, PANE_RAISE_HIDE_MS);
     return true;
   }
@@ -1513,12 +1482,8 @@
         if (!pane) return false;
         let raised = false;
         try {
-          if (!pane.Visible) {
-            // 重浮流程进行中（此刻窗格是隐藏的）：保持隐藏，等它自己切回浮动
-            if (!isPaneRaiseInFlight()) pane.Visible = true;
-          } else {
-            raised = raiseFloatingTaskPane(pane, tag);
-          }
+          if (!pane.Visible) pane.Visible = true;
+          else raised = raiseFloatingTaskPane(pane, tag);
           // ribbon 触发的 ensureTaskPaneVisible 也重新写默认宽度（同 toggleTaskPane 的考量）
           // 浮动窗格例外：Width 是窗口宽度，别把用户拖出来的尺寸改掉。
           if (!preferFloatingTaskPane()) {

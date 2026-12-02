@@ -182,7 +182,7 @@ test("Linux 主面板复用同一个浮动 TaskPane，不再每次点击都 Show
   assert.equal(pane.Visible, true);
 });
 
-test("Linux 浮动面板被其它窗口盖住后再点 ribbon：隐藏 → 落停靠 → 切回浮动重新激活，不新建 CEF 页面", () => {
+test("Linux 浮动面板被其它窗口盖住后再点 ribbon：先隐藏、再原位置显示，不新建 CEF 页面", () => {
   const timers = [];
   const store = new Map();
   let createCount = 0;
@@ -222,28 +222,16 @@ test("Linux 浮动面板被其它窗口盖住后再点 ribbon：隐藏 → 落�
   assert.equal(createCount, 1, "不能新建 TaskPane / CEF 页面");
   assert.equal(calls.taskPaneUrl, undefined);
   assert.equal(calls.showDialog, undefined);
-  assert.equal(pane.Visible, false, "应先把窗口隐藏，避免用户看到中间的停靠过程");
+  assert.equal(pane.Visible, false, "应先把窗口隐藏，让宿主重新 map 一次");
 
   const raiseTimer = timers.find((t) => t.ms === 60);
   assert.ok(raiseTimer, "应排一个隐藏后重新显示的定时器");
 
-  // 隐藏/重浮过程中再点：不能叠加第二次流程
+  // 隐藏/显示过程中再点：不能叠加第二次 hide/show
   sandbox.OnAction({ id: "openWpsAiPane" });
   assert.equal(timers.filter((t) => t.ms === 60).length, 1);
 
-  // 第一步：隐藏状态下先落一次右侧停靠（WPS 只在“停靠 → 浮动”这一步重激活窗口）
   raiseTimer.fn();
-  assert.equal(pane.DockPosition, 2, "应先落一次停靠，触发宿主的重浮 + 激活逻辑");
-  assert.equal(pane.Visible, false, "停靠阶段窗格仍是隐藏的");
-  const dockTimer = timers.find((t) => t.ms === 40);
-  assert.ok(dockTimer, "停靠后应排一个切回浮动的定时器");
-
-  // 流程中间连点：同样不叠加
-  sandbox.OnAction({ id: "openWpsAiPane" });
-  assert.equal(timers.filter((t) => t.ms === 60).length, 1);
-
-  // 第二步：切回浮动 + 恢复用户几何
-  dockTimer.fn();
   assert.equal(pane.Visible, true);
   assert.equal(pane.DockPosition, 4, "重新显示后仍是浮动窗格");
   assert.equal(pane.Width, 517, "用户拖出来的宽度要保留");
@@ -251,7 +239,7 @@ test("Linux 浮动面板被其它窗口盖住后再点 ribbon：隐藏 → 落�
   assert.equal(pane.Left, 120, "窗口位置要保留");
   assert.equal(pane.Top, 80, "窗口位置要保留");
 
-  // 刚抬完的 800ms 内连点，不再重复重浮
+  // 刚抬完的 800ms 内连点，不再重复隐藏/显示
   sandbox.OnAction({ id: "openWpsAiPane" });
   assert.equal(timers.filter((t) => t.ms === 60).length, 1);
   assert.equal(pane.Visible, true);
