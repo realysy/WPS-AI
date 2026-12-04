@@ -17,12 +17,15 @@ A single TaskPane for **WPS Writer / Spreadsheet / Presentation / PDF**, with mu
 
 ### 1. Download
 
+Get the installer for your platform from **[GitHub Releases → realysy/WPS-AI/releases](https://github.com/realysy/WPS-AI/releases)**.
+
 | Platform | Installer | Size |
 |---|---|---|
-| **Windows** | [`lingxi-ai-1.3.0-setup.exe`](https://github.com/lewis-hui1202/WPS-AI/releases) | ~30 MB |
-| **macOS** | [`lingxi-ai-1.3.0.pkg`](https://github.com/lewis-hui1202/WPS-AI/releases) (double-click to install) | ~35 MB |
+| **Windows** | `.exe` installer | ~30 MB |
+| **macOS** | `.pkg` (Intel + Apple Silicon) | ~35 MB |
+| **Linux** | x64 / arm64 | ~35 MB |
 
-Both bundle Node runtime — **no separate Node install needed**.
+All packages bundle the Node runtime — **no separate Node install needed**.
 
 ### 2. Install
 
@@ -178,6 +181,8 @@ registry.registerTool({
 
 ## Feedback
 
+Please report bugs or suggestions in **[GitHub Issues](https://github.com/realysy/WPS-AI/issues)**.
+
 When reporting a bug please include:
 - OS + WPS version
 - Which host, which tool triggered the issue
@@ -195,3 +200,11 @@ Full changelog in [CHANGELOG.md](CHANGELOG.md).
 - **v1.2.1**: Multi-conversation / change log / doc lock / config encryption
 - **v1.1**: Permanent install upgrade / Mac WKWebView cache fix / IME compat
 - **v1.0**: First release (permanent install / 12 themes / 6 charts / multi-provider)
+
+---
+
+## License
+
+This project is open source under the **[MIT License](LICENSE)**.
+
+> The "Wenxiaozhou" brand name and the original project's marks, screenshots, and other assets belong to the original project [lewis-hui1202/WPS-AI](https://github.com/lewis-hui1202/WPS-AI) and are used only to identify this project.

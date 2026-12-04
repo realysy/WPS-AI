@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://wps-ai.llteac.cn/download"><b>⬇ 下载</b></a> ·
+  <a href="https://github.com/realysy/WPS-AI/releases"><b>⬇ 下载</b></a> ·
   <a href="#-5-分钟上手">5 分钟上手</a> ·
   <a href="#-功能一览">功能一览</a> ·
   <a href="#-项目结构">项目结构</a> ·
@@ -58,13 +58,13 @@ WPS 宿主（文字/表格/演示/PDF）
 
 ### 1. 下载安装包
 
-前往 **[下载页 → wps-ai.llteac.cn/download](https://wps-ai.llteac.cn/download)** 获取对应平台安装包。各平台包都内置 Node 运行时，**无需单独装 Node**。
+前往 **[GitHub Releases → realysy/WPS-AI/releases](https://github.com/realysy/WPS-AI/releases)** 获取对应平台安装包。各平台包都内置 Node 运行时，**无需单独装 Node**。
 
-| 平台 | 安装包 | 大小 | 下载 |
-|---|---|---|---|
-| **Windows** | `.exe` 安装器 | ~30 MB | [⬇ 下载](https://wps-ai.llteac.cn/download) |
-| **macOS** | `.pkg`（Intel + Apple Silicon） | ~35 MB | [⬇ 下载](https://wps-ai.llteac.cn/download) |
-| **Linux** | x64 / arm64 | ~35 MB | [⬇ 下载](https://wps-ai.llteac.cn/download) |
+| 平台 | 安装包 | 大小 |
+|---|---|---|
+| **Windows** | `.exe` 安装器 | ~30 MB |
+| **macOS** | `.pkg`（Intel + Apple Silicon） | ~35 MB |
+| **Linux** | x64 / arm64 | ~35 MB |
 
 ### 2. 安装
 
@@ -231,17 +231,11 @@ registry.registerTool({
 
 ## 💬 反馈
 
-### 加入粉丝群
-
-扫码关注公众号，回复 `ai` 获取粉丝群链接，和其他用户交流或反馈 Bug：
-
-<img src="img/qrcode_for_gh_e26e731fb54c_258.jpg" alt="公众号二维码" width="160" />
-
-> 微信扫码 → 关注公众号 → 回复 `ai` → 进粉丝群
+欢迎在 **[GitHub Issues](https://github.com/realysy/WPS-AI/issues)** 报告 Bug 或提出建议。
 
 ### Bug 上报信息
 
-发现 Bug 请在群内附上：
+提交 Issue 时请附上：
 
 - 系统 + WPS 版本
 - 哪个宿主、哪个工具触发
@@ -254,4 +248,4 @@ registry.registerTool({
 
 本项目基于 **[MIT License](LICENSE)** 开源 —— 可自由使用、修改、分发、商用，保留版权与许可声明即可。
 
-> 品牌名称「文小舟」、公众号二维码及截图等资产不在 MIT 授权范围内，仅用于标识本项目。
+> 品牌名称「文小舟」及原始项目的标识、截图等资产归原项目 [lewis-hui1202/WPS-AI](https://github.com/lewis-hui1202/WPS-AI) 所有，仅用于标识本项目。
