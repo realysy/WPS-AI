@@ -234,10 +234,10 @@ jobs:
                 {role: "user", content: ($prompt + "\n\n--- CHANGELOG diff ---\n" + $diff)}
               ],
               temperature: 1,
-              max_completion_tokens: 40960,
+              max_completion_tokens: 4096,
               top_p: 1,
               stream: false,
-              reasoning_effort: "medium",
+              reasoning_effort: "low",
               stop: null
             }' > llm-request.json
 
