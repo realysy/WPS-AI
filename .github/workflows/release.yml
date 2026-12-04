@@ -196,7 +196,72 @@ jobs:
           done
           cat SHA256SUMS.txt
 
-      - name: Extract release notes for this tag
+      - name: Extract changelog diff for this tag
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          bash .github/scripts/extract-changelog.sh CHANGELOG.realysy.md "$TAG" > release-diff.md
+          echo "----- release-diff.md -----"
+          cat release-diff.md
+
+      # 用 LLM 把原始 diff 总结成面向用户的发布说明；失败或超过 20 秒时保留空文件，
+      # 下一步会自动回退到 release-diff.md 原文，发布流程不中断。
+      - name: Summarize release notes with LLM
+        shell: bash
+        timeout-minutes: 1
+        env:
+          LLM_API_BASEURL: ${{ secrets.LLM_API_BASEURL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_MODEL: ${{ secrets.LLM_API_MODEL }}
+        run: |
+          : > release-summary.md
+          if [ -z "$LLM_API_BASEURL" ] || [ -z "$LLM_API_KEY" ] || [ -z "$LLM_API_MODEL" ]; then
+            echo "::warning::LLM secrets 未配置，回退到 changelog diff 原文"
+            exit 0
+          fi
+
+          API_URL="${LLM_API_BASEURL%/}/chat/completions"
+          PROMPT='你是发布说明编辑。根据下面的 CHANGELOG 新增内容写一段简洁的中文 Release Note，面向最终用户：优先概括新功能、问题修复、行为变化和升级注意事项；不要逐条照抄，不要编造未出现的内容；使用 Markdown 列表。只输出正文，不要重复版本标题。'
+          jq -n \
+            --arg model "$LLM_API_MODEL" \
+            --arg prompt "$PROMPT" \
+            --rawfile diff release-diff.md \
+            '{
+              model: $model,
+              messages: [
+                {role: "system", content: "你负责为 GitHub Release 生成准确、简洁的用户可读说明。"},
+                {role: "user", content: ($prompt + "\n\n--- CHANGELOG diff ---\n" + $diff)}
+              ],
+              temperature: 1,
+              max_completion_tokens: 40960,
+              top_p: 1,
+              stream: false,
+              reasoning_effort: "medium",
+              stop: null
+            }' > llm-request.json
+
+          if curl -sS --max-time 20 --connect-timeout 10 \
+              "$API_URL" \
+              -X POST \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer ${LLM_API_KEY}" \
+              --data-binary @llm-request.json \
+              -o llm-response.json; then
+            jq -r '.choices[0].message.content // empty' llm-response.json > release-summary.md 2>/dev/null || true
+          else
+            echo "::warning::LLM 请求失败或超时，回退到 changelog diff 原文"
+          fi
+
+          if [ -s release-summary.md ]; then
+            echo "----- release-summary.md -----"
+            cat release-summary.md
+          else
+            : > release-summary.md
+            echo "::warning::LLM 未返回有效内容，回退到 changelog diff 原文"
+          fi
+
+      - name: Compose release notes
         shell: bash
         env:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -206,7 +271,11 @@ jobs:
             echo
             echo "跨平台安装包（Windows / macOS / Linux）与 SHA256 校验文件见下方 Assets。"
             echo
-            bash .github/scripts/extract-changelog.sh CHANGELOG.realysy.md "$TAG"
+            if [ -s release-summary.md ]; then
+              cat release-summary.md
+            else
+              cat release-diff.md
+            fi
           } > release-notes.md
           echo "----- release-notes.md -----"
           cat release-notes.md
