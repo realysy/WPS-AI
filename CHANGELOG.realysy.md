@@ -64,6 +64,14 @@
 
 顺带整理了仓库分支：原 main 改名为 upstream 对齐上游，原 personal 改名为 main 并作为默认分支，远端 personal 已删除。如果你的克隆还在跟踪 personal，切到新的 main 即可。
 
+## 6. 发布构建：版本号改为以 tag 为准
+
+**遇到的问题**：用 `v1.4.9-rc1` 测试发布时，Action 三平台都构建成功，Release 也创建了，但安装包仍叫 `lingxi-ai-1.4.8-...`。原因是打包脚本统一从 `plugin/package.json` 读版本，而当时文件里还是 1.4.8。
+
+**怎么解决的**：Release workflow 先从 tag 解析版本（去掉开头的 `v`），写入构建工作区的 `plugin/package.json`，再显式传给 Linux/macOS 打包脚本；Windows 的 Inno Setup 继续从 package.json 读。这样文件名和安装后的插件版本都跟随 tag。RPM 的 `Version` 字段不允许 `-`，元数据里把预发布后缀转成 `~`（`1.4.9~rc1`）；macOS `pkgbuild` 使用去掉预发布后缀的基础版本，文件名仍保留完整版本。
+
+**验证**：本地以 `1.4.9-rc1` 构建 tar.gz、deb、rpm，产物名均为 `lingxi-ai-1.4.9-rc1-*`；RPM 在 `ubuntu:20.04` 容器中构建通过。
+
 ## 下一步
 
 [./TODO](./TODO)
