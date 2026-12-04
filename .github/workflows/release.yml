@@ -60,6 +60,27 @@ jobs:
         if: matrix.platform == 'linux'
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # tag 才是发布版本的唯一来源：v1.4.9-rc1 -> 1.4.9-rc1
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then
+            echo "无法从 tag '$TAG' 解析版本号" >&2
+            exit 1
+          fi
+          case "$VERSION" in
+            *[!0-9A-Za-z.+-]*)
+              echo "版本号 '$VERSION' 含不支持的字符（只允许字母、数字、. + -）" >&2
+              exit 1
+              ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: $VERSION (from tag $TAG)"
+
       - name: Install Linux dependencies
         if: matrix.platform == 'linux'
         run: |
@@ -73,6 +94,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      # 打包脚本和安装后的插件都从 plugin/package.json 读取版本；
+      # 在构建工作区写入 tag 版本，避免 tag 与文件版本不一致时产物仍用旧版本号。
+      - name: Stamp release version into package.json
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "plugin/package.json";
+            const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+            pkg.version = process.env.VERSION;
+            fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
+          '
+          echo "plugin/package.json version: $(node -p 'require("./plugin/package.json").version')"
 
       - name: Install Inno Setup (Windows)
         if: matrix.platform == 'windows'
@@ -92,12 +129,16 @@ jobs:
       - name: Build Linux packages
         if: matrix.platform == 'linux'
         shell: bash
-        run: bash installer-linux/build.sh --arch x64
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash installer-linux/build.sh --version "$VERSION" --arch x64
 
       - name: Build macOS dmg
         if: matrix.platform == 'macos'
         shell: bash
-        run: bash installer-mac/build-dmg.sh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash installer-mac/build-dmg.sh --version "$VERSION"
 
       - name: Build Windows installer
         if: matrix.platform == 'windows'

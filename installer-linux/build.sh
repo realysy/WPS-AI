@@ -145,6 +145,9 @@ fi
 TARBALL_NAME="${PKG_NAME}-${VERSION}-linux-${ARCH_NORM}.tar.gz"
 DEB_NAME="${PKG_NAME}_${VERSION}_${DEB_ARCH}.deb"
 RPM_NAME="${PKG_NAME}-${VERSION}-1.${RPM_ARCH}.rpm"
+# RPM 的 Version 字段不允许 '-'。预发布版本（如 1.4.9-rc1）在包元数据里
+# 转成 rpm 支持的 '~'（1.4.9~rc1），产物文件名仍保留原始版本号。
+RPM_VERSION="${VERSION//-/\~}"
 
 echo "============================================="
 echo "  文小舟 Linux Installer Build"
@@ -434,7 +437,7 @@ if [ "$WANT_RPM" = "1" ]; then
       set +e
       fpm -s dir -t rpm --force \
         --name "$PKG_NAME" \
-        --version "$VERSION" \
+        --version "$RPM_VERSION" \
         --iteration "1" \
         --architecture "$RPM_ARCH" \
         --prefix /opt/lingxi-ai \
@@ -471,13 +474,13 @@ if [ "$WANT_RPM" = "1" ]; then
       RPM_TOP="$WORK_DIR/rpmbuild"
       rm -rf "$RPM_TOP"
       mkdir -p "$RPM_TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-      ( cd "$WORK_DIR" && tar -czf "$RPM_TOP/SOURCES/lingxi-ai-payload-$VERSION.tar.gz" lingxi-ai-payload )
+      ( cd "$WORK_DIR" && tar -czf "$RPM_TOP/SOURCES/lingxi-ai-payload-$RPM_VERSION.tar.gz" lingxi-ai-payload )
       cp "$SCRIPT_DIR/rpm/lingxi-ai.spec" "$RPM_TOP/SPECS/lingxi-ai.spec"
       strip_crlf "$RPM_TOP/SPECS/lingxi-ai.spec"
       set +e
       rpmbuild -bb "$RPM_TOP/SPECS/lingxi-ai.spec" \
         --define "_topdir $RPM_TOP" \
-        --define "version $VERSION" \
+        --define "version $RPM_VERSION" \
         --define "buildarch $RPM_ARCH" \
         --target "$RPM_ARCH"
       RPMBUILD_STATUS=$?

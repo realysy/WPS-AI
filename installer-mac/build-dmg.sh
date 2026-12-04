@@ -56,10 +56,15 @@ if [ -z "$VERSION" ]; then
   VERSION="$(node -p "require('$PLUGIN_DIR/package.json').version" 2>/dev/null || echo "0.0.0")"
 fi
 
+# pkgbuild 的包版本用于安装器比较，Apple 按点分数字解析；
+# 预发布/build 元数据（如 1.4.9-rc1）只保留基础版本，产物文件名仍用完整版本。
+PKG_VERSION="${VERSION%%[-+]*}"
+
 echo "============================================="
 echo "  文小舟 macOS Installer Build"
 echo "============================================="
 echo "  Version:          $VERSION"
+echo "  Package version:  $PKG_VERSION"
 echo "  Sign ID:          ${SIGN_ID:-<unsigned>}"
 echo "  Install paths:    /$LIB_DIR_REL/"
 echo "                    /Applications/$APP_NAME"
@@ -142,7 +147,7 @@ chmod +x "$SCRIPTS_DIR/preinstall" "$SCRIPTS_DIR/postinstall"
 pkgbuild \
   --root "$STAGING" \
   --identifier "$PKG_ID" \
-  --version "$VERSION" \
+  --version "$PKG_VERSION" \
   --scripts "$SCRIPTS_DIR" \
   "$COMPONENT_PKG"
 echo "  [OK] $COMPONENT_PKG"
