@@ -222,7 +222,7 @@ jobs:
           fi
 
           API_URL="${LLM_API_BASEURL%/}/chat/completions"
-          PROMPT='你是发布说明编辑。根据下面的 CHANGELOG 新增内容写一段简洁的中文 Release Note，面向最终用户：优先概括新功能、问题修复、行为变化和升级注意事项；不要逐条照抄，不要编造未出现的内容；使用 Markdown 列表。只输出正文，不要重复版本标题。'
+          PROMPT='根据下面的 CHANGELOG 新增内容写一段简洁的 Release Note，面向最终用户：优先概括新功能、问题修复、行为变化和升级注意事项；不要逐条照抄，不要编造未出现的内容；使用 Markdown 列表。只输出正文，不要前奏，不要重复版本标题。'
           jq -n \
             --arg model "$LLM_API_MODEL" \
             --arg prompt "$PROMPT" \
@@ -230,7 +230,7 @@ jobs:
             '{
               model: $model,
               messages: [
-                {role: "system", content: "你负责为 GitHub Release 生成准确、简洁的用户可读说明。"},
+                {role: "system", content: "你负责为 GitHub Release 生成准确、简洁的用户可读说明，包含中英两个版本。"},
                 {role: "user", content: ($prompt + "\n\n--- CHANGELOG diff ---\n" + $diff)}
               ],
               temperature: 1,
