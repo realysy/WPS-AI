@@ -31,7 +31,7 @@
   <img src="img/3.png" width="32%" />
 </p>
 
-> 📝 作者在本项目中的主要工作记录（问题排查、方案取舍、验证过程）见 [CHANGELOG.realysy.md](CHANGELOG.realysy.md)。
+> 📝 本 Fork 的主要修改：[CHANGELOG.realysy.md](CHANGELOG.realysy.md)。
 
 ## ✨ 亮点
 

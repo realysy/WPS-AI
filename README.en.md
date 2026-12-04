@@ -64,7 +64,7 @@ Not supported: WebOffice, mobile WPS, lower-versioned desktop clients — JSAPI 
 
 ---
 
-> 📝 The author's work notes for this project (debugging, trade-offs, verification) are in [CHANGELOG.realysy.md](CHANGELOG.realysy.md).
+> 📝 Main changes in this fork: [CHANGELOG.realysy.md](CHANGELOG.realysy.md).
 
 ## Features
 
