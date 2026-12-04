@@ -25,15 +25,13 @@
   <a href="README.en.md">English</a>
 </p>
 
-> 🤖 100% 由 Vibe coding 完成：架构、provider 适配、PPT 主题/图表、Word 渲染、跨平台安装器、文档全程由 [Claude](https://claude.com/claude-code) 和人类对话迭代而来。仓库里没有一行手敲代码 —— 也欢迎你 fork 自己 vibe。
-
 <p align="center">
   <img src="img/1.png" width="32%" />
   <img src="img/2.png" width="32%" />
   <img src="img/3.png" width="32%" />
 </p>
 
----
+> 📝 作者在本项目中的主要工作记录（问题排查、方案取舍、验证过程）见 [CHANGELOG.realysy.md](CHANGELOG.realysy.md)。
 
 ## ✨ 亮点
 

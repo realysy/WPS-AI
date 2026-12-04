@@ -4,9 +4,6 @@
 
 A single TaskPane for **WPS Writer / Spreadsheet / Presentation / PDF**, with multiple chat AI providers (Codex / OpenAI-compatible / Anthropic) + an image provider. AI invokes tools to read and write the document directly.
 
-> 🤖 100% vibe-coded : architecture, provider adapters, PPT themes/charts, Word rendering, cross-platform installers, and docs — all iterated through dialog between [Claude](https://claude.com/claude-code) and human prompts. Not a single line was hand-typed. Feel free to fork and vibe yourself.
-
----
 
 ## Screenshots
 
@@ -63,6 +60,8 @@ For details (uninstall / upgrade / troubleshooting / installer build) see [INSTA
 Not supported: WebOffice, mobile WPS, lower-versioned desktop clients — JSAPI add-ins require desktop client + the versions above.
 
 ---
+
+> 📝 The author's work notes for this project (debugging, trade-offs, verification) are in [CHANGELOG.realysy.md](CHANGELOG.realysy.md).
 
 ## Features
 

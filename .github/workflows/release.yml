@@ -1,0 +1,184 @@
+name: Release
+
+# 打 tag（v1.4.8 这种）时自动构建三平台安装包，并发布到 realysy/WPS-AI。
+# 也可以手动触发，通过 tag 输入指定要发布的版本。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v1.4.8）'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux 在 ubuntu:20.04 容器里构建，产物兼容 Ubuntu 20.04+（glibc 2.31+）
+          - os: ubuntu-latest
+            container: 'ubuntu:20.04'
+            platform: linux
+            artifact: lingxi-ai-linux-x64
+          - os: windows-latest
+            platform: windows
+            artifact: lingxi-ai-windows-x64
+          # macOS 产物同时内置 darwin-x64 / arm64 运行时，一个 dmg 覆盖 Intel + Apple Silicon
+          - os: macos-latest
+            platform: macos
+            artifact: lingxi-ai-macos
+
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+
+    steps:
+      # ubuntu:20.04 容器默认没有 git，actions/checkout 无法工作
+      - name: Install git (Linux container prerequisite)
+        if: matrix.platform == 'linux'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y git ca-certificates
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Fix git safe directory (Linux container)
+        if: matrix.platform == 'linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            ca-certificates curl xz-utils rsync dpkg rpm \
+            file tar gzip zip unzip
+          dpkg-deb --version | head -n 1
+          rpmbuild --version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Inno Setup (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Download bundled Node runtime
+        shell: bash
+        run: |
+          cd plugin
+          case "${{ matrix.platform }}" in
+            linux)   node tools/bundle-node.js --platform linux-x64 ;;
+            windows) node tools/bundle-node.js --platform win-x64 ;;
+            macos)   node tools/bundle-node.js --platform darwin-x64 --platform darwin-arm64 ;;
+          esac
+
+      - name: Build Linux packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: bash installer-linux/build.sh --arch x64
+
+      - name: Build macOS dmg
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: bash installer-mac/build-dmg.sh
+
+      - name: Build Windows installer
+        if: matrix.platform == 'windows'
+        shell: cmd
+        run: |
+          cd installer
+          REM build.bat 末尾有 pause，CI 下用 nul 避免阻塞
+          build.bat < nul
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/lingxi-ai-*-linux-x64.tar.gz
+            dist/lingxi-ai_*_amd64.deb
+            dist/lingxi-ai-*-1.x86_64.rpm
+            dist/lingxi-ai-*-mac.dmg
+            dist/lingxi-ai-*.pkg
+            dist/lingxi-ai-*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Download all installers
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          cd release-assets
+          ls -lh
+          : > SHA256SUMS.txt
+          for f in *; do
+            [ "$f" = "SHA256SUMS.txt" ] && continue
+            sha256sum "$f" >> SHA256SUMS.txt
+            sha256sum "$f" > "$f.sha256"
+          done
+          cat SHA256SUMS.txt
+
+      - name: Extract release notes for this tag
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          {
+            echo "## 文小舟 $TAG"
+            echo
+            echo "跨平台安装包（Windows / macOS / Linux）与 SHA256 校验文件见下方 Assets。"
+            echo
+            bash .github/scripts/extract-changelog.sh CHANGELOG.md "$VERSION"
+          } > release-notes.md
+          echo "----- release-notes.md -----"
+          cat release-notes.md
+
+      - name: Publish to realysy/WPS-AI
+        uses: softprops/action-gh-release@v2
+        with:
+          # 跨仓库发布：目标是你的 fork，而不是上游
+          repository: realysy/WPS-AI
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ${{ github.event.inputs.tag || github.ref_name }}
+          body_path: release-notes.md
+          # tag 不存在时基于 main 创建
+          target_commitish: main
+          files: |
+            release-assets/*
+          fail_on_unmatched_files: true
+          # 需要拥有 realysy/WPS-AI 写入权限的 PAT
+          token: ${{ secrets.ARTIFACT_REPO_PAT }}
