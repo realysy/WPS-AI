@@ -70,7 +70,7 @@ const linuxFormats = computed(() => [
   {
     fmt: '.rpm',
     target: linuxFormatMessages.value[1]?.target || '',
-    cmd: `sudo dnf install ./lingxi-ai-${siteVersion.value}-1.x86_64.rpm`,
+    cmd: `sudo dnf install ./lingxi-ai-${siteVersion.value}.x86_64.rpm`,
     uninstall: 'sudo dnf remove lingxi-ai'
   },
   {

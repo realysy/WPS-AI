@@ -2,7 +2,7 @@
 # 文小舟 Linux 打包脚本: 产出
 #   - dist/lingxi-ai-<version>-linux-<arch>.tar.gz   绿色包,带 install.sh/uninstall.sh,所有发行版通用
 #   - dist/lingxi-ai_<version>_<deb-arch>.deb        Debian/Ubuntu/Deepin/UOS/openKylin/银河麒麟桌面版
-#   - dist/lingxi-ai-<version>-1.<rpm-arch>.rpm      openEuler/Anolis/Fedora/RHEL/银河麒麟服务器/中标麒麟
+#   - dist/lingxi-ai-<version>.<rpm-arch>.rpm        openEuler/Anolis/Fedora/RHEL/银河麒麟服务器/中标麒麟
 #
 # 流程:
 #   1. 准备内置 Node(plugin/runtime/node-linux-<arch>)
@@ -144,7 +144,7 @@ fi
 
 TARBALL_NAME="${PKG_NAME}-${VERSION}-linux-${ARCH_NORM}.tar.gz"
 DEB_NAME="${PKG_NAME}_${VERSION}_${DEB_ARCH}.deb"
-RPM_NAME="${PKG_NAME}-${VERSION}-1.${RPM_ARCH}.rpm"
+RPM_NAME="${PKG_NAME}-${VERSION}.${RPM_ARCH}.rpm"
 # RPM 的 Version 字段不允许 '-'。预发布版本（如 1.4.9-rc1）在包元数据里
 # 转成 rpm 支持的 '~'（1.4.9~rc1），产物文件名仍保留原始版本号。
 RPM_VERSION="${VERSION//-/\~}"

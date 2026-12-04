@@ -155,7 +155,7 @@ jobs:
           path: |
             dist/lingxi-ai-*-linux-x64.tar.gz
             dist/lingxi-ai_*_amd64.deb
-            dist/lingxi-ai-*-1.x86_64.rpm
+            dist/lingxi-ai-*.x86_64.rpm
             dist/lingxi-ai-*-mac.dmg
             dist/lingxi-ai-*.pkg
             dist/lingxi-ai-*-setup.exe

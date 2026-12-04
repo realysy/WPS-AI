@@ -65,8 +65,8 @@ function fallbackFilename(key: DownloadKey, version: string): string {
     case 'mac':                return `lingxi-ai-${version}.pkg`
     case 'linux-deb-x86_64':   return `lingxi-ai_${version}_amd64.deb`
     case 'linux-deb-aarch64':  return `lingxi-ai_${version}_arm64.deb`
-    case 'linux-rpm-x86_64':   return `lingxi-ai-${version}-1.x86_64.rpm`
-    case 'linux-rpm-aarch64':  return `lingxi-ai-${version}-1.aarch64.rpm`
+    case 'linux-rpm-x86_64':   return `lingxi-ai-${version}.x86_64.rpm`
+    case 'linux-rpm-aarch64':  return `lingxi-ai-${version}.aarch64.rpm`
     case 'linux-tar-x86_64':   return `lingxi-ai-${version}-linux-x64.tar.gz`
     case 'linux-tar-aarch64':  return `lingxi-ai-${version}-linux-arm64.tar.gz`
   }

@@ -211,7 +211,7 @@ function buildLinuxDocker(version, extraArgs) {
   const want = [
     { label: 'tar.gz', file: `lingxi-ai-${version}-linux-${archNorm}.tar.gz` },
     { label: 'deb',    file: `lingxi-ai_${version}_${debArch}.deb` },
-    { label: 'rpm',    file: `lingxi-ai-${version}-1.${rpmArch}.rpm` }
+    { label: 'rpm',    file: `lingxi-ai-${version}.${rpmArch}.rpm` }
   ]
   const got = want.filter((w) => fs.existsSync(path.join(distDir, w.file)))
   const missing = want.filter((w) => !fs.existsSync(path.join(distDir, w.file)))
