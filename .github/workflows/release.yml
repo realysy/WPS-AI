@@ -222,7 +222,26 @@ jobs:
           fi
 
           API_URL="${LLM_API_BASEURL%/}/chat/completions"
-          PROMPT='根据下面的 CHANGELOG 新增内容写一段简洁的 Release Note，面向最终用户：优先概括新功能、问题修复、行为变化和升级注意事项；不要逐条照抄，不要编造未出现的内容；使用 Markdown 列表。只输出正文，不要前奏，不要重复版本标题。'
+          PROMPT=$(cat <<'PROMPT_EOF'
+          根据用户给定的 CHANGELOG 新增内容写一段简洁的 Release Note，面向最终用户，按 Feature（新功能）、Bug Fix（问题修复）、Breaking Changes（行为变化）、Improvements / Enhancements（改进/优化）、Refactor（重构）、Documentation（文档）等分类整理；某个类别本次未涉及则移除，不要保留空分类；不要逐条照抄，不要编造未出现的内容；每个类别使用 Markdown 列表。只输出正文，不要前奏，不要重复版本标题。输出示例：
+
+          ## 发布说明
+
+          ### 新功能
+          - 新增深色模式开关，可在设置中切换。
+
+          ### 问题修复
+          - 修复弱网环境下登录超时的问题。
+
+          ## Release note
+
+          ### Feature
+          - Added a dark mode toggle, which can be switched in Settings.
+
+          ### Bug Fix
+          - Fixed the login timeout issue under weak network conditions.
+          PROMPT_EOF
+          )
           jq -n \
             --arg model "$LLM_API_MODEL" \
             --arg prompt "$PROMPT" \
@@ -230,8 +249,8 @@ jobs:
             '{
               model: $model,
               messages: [
-                {role: "system", content: "你负责为 GitHub Release 生成准确、简洁的用户可读说明，包含中英两个版本。"},
-                {role: "user", content: ($prompt + "\n\n--- CHANGELOG diff ---\n" + $diff)}
+                {role: "system", content: $prompt},
+                {role: "user", content: ("如下是自上个版本发布以来累积的 CHANGELOG diff，请据此生成版本发布说明。\n\n--- CHANGELOG diff ---\n" + $diff)}
               ],
               temperature: 1,
               max_completion_tokens: 4096,
@@ -241,16 +260,20 @@ jobs:
               stop: null
             }' > llm-request.json
 
-          if curl -sS --max-time 20 --connect-timeout 10 \
+          if curl -sS --fail-with-body --max-time 20 --connect-timeout 10 \
               "$API_URL" \
               -X POST \
               -H "Content-Type: application/json" \
               -H "Authorization: Bearer ${LLM_API_KEY}" \
               --data-binary @llm-request.json \
               -o llm-response.json; then
-            jq -r '.choices[0].message.content // empty' llm-response.json > release-summary.md 2>/dev/null || true
+            content=$(jq -r '.choices[0].message.content // empty' llm-response.json 2>/dev/null || true)
+            if [ -n "$(printf '%s' "$content" | tr -d '[:space:]')" ]; then
+              printf '%s\n' "$content" > release-summary.md
+            fi
           else
             echo "::warning::LLM 请求失败或超时，回退到 changelog diff 原文"
+            [ -s llm-response.json ] && cat llm-response.json
           fi
 
           if [ -s release-summary.md ]; then
