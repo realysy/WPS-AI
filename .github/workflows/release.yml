@@ -27,18 +27,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # # Linux 在 ubuntu:20.04 容器里构建，产物兼容 Ubuntu 20.04+（glibc 2.31+）
-          # - os: ubuntu-latest
-          #   container: 'ubuntu:20.04'
-          #   platform: linux
-          #   artifact: lingxi-ai-linux-x64
+          # Linux 在 ubuntu:20.04 容器里构建，产物兼容 Ubuntu 20.04+（glibc 2.31+）
+          - os: ubuntu-latest
+            container: 'ubuntu:20.04'
+            platform: linux
+            artifact: lingxi-ai-linux-x64
           - os: windows-latest
             platform: windows
             artifact: lingxi-ai-windows-x64
-          # # macOS 产物同时内置 darwin-x64 / arm64 运行时，一个 dmg 覆盖 Intel + Apple Silicon
-          # - os: macos-latest
-          #   platform: macos
-          #   artifact: lingxi-ai-macos
+          # macOS 产物同时内置 darwin-x64 / arm64 运行时，一个 dmg 覆盖 Intel + Apple Silicon
+          - os: macos-latest
+            platform: macos
+            artifact: lingxi-ai-macos
 
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
