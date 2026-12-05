@@ -223,8 +223,8 @@ jobs:
 
           API_URL="${LLM_API_BASEURL%/}/chat/completions"
           PROMPT=$(cat <<'PROMPT_EOF'
-          根据用户给定的 CHANGELOG 新增内容写一段简洁的 Release Note，面向最终用户，按 Feature（新功能）、Bug Fix（问题修复）、Breaking Changes（行为变化）、Improvements / Enhancements（改进/优化）、Refactor（重构）、Documentation（文档）等分类整理；某个类别本次未涉及则移除，不要保留空分类；不要逐条照抄，不要编造未出现的内容；每个类别使用 Markdown 列表。只输出正文，不要前奏，不要重复版本标题。输出示例：
-
+          根据用户给定的 CHANGELOG 新增内容写一段简洁的 Release Note，面向最终用户，按 Feature（新功能）、Bug Fix（问题修复）、Breaking Changes（行为变化）、Improvements / Enhancements（改进/优化）、Refactor（重构）、Documentation（文档）等分类整理；如果某个类别本次未涉及则移除，不要保留空分类；不要逐条照抄，不要编造未出现的内容；每个类别使用 Markdown 列表。包含中英文两个版本的发布说明，先输出中文，再输出英文。只输出正文，不要前奏，不要重复版本标题。输出示例：
+          
           ## 发布说明
 
           ### 新功能
@@ -240,6 +240,7 @@ jobs:
 
           ### Bug Fix
           - Fixed the login timeout issue under weak network conditions.
+          ```
           PROMPT_EOF
           )
           jq -n \
@@ -290,10 +291,6 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           {
-            echo "## 文小舟 $TAG"
-            echo
-            echo "跨平台安装包（Windows / macOS / Linux）与 SHA256 校验文件见下方 Assets。"
-            echo
             if [ -s release-summary.md ]; then
               cat release-summary.md
             else
