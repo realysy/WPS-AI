@@ -455,8 +455,14 @@
   function deleteById(id) {
     const existed = conversations.some((c) => c.id === id);
     conversations = conversations.filter((c) => c.id !== id);
-    // 记墓碑：其他窗口的旧内存数组后续 persist(mergeList) 时，靠它拦住已删对话不被写回
-    if (existed) recordTombstone(id);
+    // 记墓碑：其他窗口的旧内存数组后续 persist(mergeList) 时，靠它拦住已删对话不被写回。
+    // 双保险：① 前端 filterTombstoned 在本窗口 persistNow 时过滤（localStorage 降级模式唯一防线）；
+    // ② 服务端 /kv/merge-list 合并时读同库墓碑过滤（sqlite 模式主防线，跨窗口缓存不可见也拦得住）。
+    // 墓碑立即 flush：不等 500ms 防抖，尽量赶在其他窗口下一次 mergeList 之前落到 DB。
+    if (existed) {
+      recordTombstone(id);
+      try { global.WpsAiStore.flush?.(); } catch (e) {}
+    }
     if (currentId === id) {
       currentId = null;
       persistCurrentId();

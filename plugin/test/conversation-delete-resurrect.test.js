@@ -4,6 +4,11 @@
 // 它们后续任何 persist() 走 mergeList（upsert-only）会把已删对话 upsert 回 store。
 // 修复：删除记墓碑（lingxi_conversations_deleted_v1），persistNow merge 前过滤墓碑；
 // 另加 storage 监听让本窗口内存跟随重读。
+//
+// 第二阶段：sqlite 后端的盲区。真实环境每个窗口一个 store 实例，getItem 只读本地 _map
+// 缓存（init 灌入后不主动刷新），窗口 A 写的墓碑在窗口 B 的缓存里根本看不到，
+// 前端 filterTombstoned 拦不住。所以服务端 /kv/merge-list 合并时读同库墓碑过滤，
+// deleteById 里墓碑立即 flush。本文件同时覆盖 localStorage 语义与 sqlite 语义两种模拟。
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -137,4 +142,93 @@ test("墓碑持久化到 store 独立 key", async () => {
   C.deleteById(a.id);
   const t = JSON.parse(store.getItem(TOMBSTONE_KEY) || "{}");
   assert.ok(t[a.id], "墓碑应记录 a 的删除时间");
+});
+
+// ---- sqlite 后端语义 ----
+// 每窗口一个 store 实例：各自 _map 缓存 + 500ms 防抖 flush 到共享 DB；
+// mergeList 走服务端原子合并（含墓碑过滤，复刻 tools/kv-store.js），响应刷新本地缓存。
+// 之前测试用单例 store，掩盖了「墓碑在对方窗口缓存里不可见」这个真凶。
+function makeSqliteStore(db) {
+  const _map = new Map();
+  const _dirty = new Set();
+  let _flushTimer = null;
+  const later = (ms, fn) => setTimeout(fn, ms);
+  async function flush() {
+    if (!_dirty.size) return;
+    const sets = Array.from(_dirty).map((k) => ({ key: k, value: _map.get(k) }));
+    _dirty.clear();
+    for (const s of sets) db.set(s.key, s.value);
+  }
+  function scheduleFlush() { if (_flushTimer) return; _flushTimer = later(500, () => { _flushTimer = null; flush(); }); }
+  function serverMergeList(key, items, idKey, tsKey) {
+    const cur = (() => { try { return JSON.parse(db.get(key) || "[]"); } catch (e) { return []; } })();
+    const tomb = (() => {
+      try { const p = JSON.parse(db.get(TOMBSTONE_KEY) || "null"); return (p && typeof p === "object" && !Array.isArray(p)) ? p : null; } catch (e) { return null; }
+    })();
+    const byId = new Map();
+    for (const it of cur) { if (it && it[idKey] != null) byId.set(it[idKey], it); }
+    for (const it of (items || [])) {
+      if (!it || it[idKey] == null) continue;
+      const prev = byId.get(it[idKey]);
+      if (!prev) { byId.set(it[idKey], it); continue; }
+      if ((Number(it[tsKey]) || 0) >= (Number(prev[tsKey]) || 0)) byId.set(it[idKey], it);
+    }
+    let merged = Array.from(byId.values());
+    if (key === "lingxi_conversations_v1" && tomb) {
+      merged = merged.filter((c) => {
+        if (!c || c[idKey] == null) return true;
+        const delAt = tomb[c[idKey]];
+        if (delAt == null) return true;
+        return tsKey ? ((Number(c[tsKey]) || 0) > Number(delAt)) : false;
+      });
+    }
+    merged.sort((a, b) => (Number(a[tsKey]) || 0) - (Number(b[tsKey]) || 0));
+    db.set(key, JSON.stringify(merged));
+    return merged;
+  }
+  return {
+    _map,
+    getItem: (k) => (_map.has(k) ? _map.get(k) : null), // 只读本地缓存，sqlite 真实语义
+    setItem: (k, v) => { _map.set(k, String(v)); _dirty.add(k); scheduleFlush(); },
+    removeItem: (k) => { _map.delete(k); },
+    flush,
+    mergeList: async (key, items, idKey, tsKey) => {
+      const merged = serverMergeList(key, items, idKey, tsKey);
+      _map.set(key, JSON.stringify(merged));
+      return merged;
+    }
+  };
+}
+
+function dbIds(db) { return JSON.parse(db.get("lingxi_conversations_v1") || "[]").map((c) => c.id); }
+
+test("sqlite 双窗口：历史窗口删 A，主面板旧缓存 persist，A 不复活（服务端墓碑过滤）", async () => {
+  const db = new Map();
+  const mainStore = makeSqliteStore(db);
+  const main = bootWindow(mainStore);
+  const C1 = main.WpsAiConversations;
+
+  const a = C1.createNew({ docKey: "doc1" });
+  C1.syncMessages([{ role: "user", content: "A" }]);
+  const b = C1.createNew({ docKey: "doc1" });
+  C1.syncMessages([{ role: "user", content: "B" }]);
+  await new Promise((r) => setTimeout(r, 600)); // 等 flush 到 DB
+  assert.ok(dbIds(db).includes(a.id), "DB 里应有 a");
+
+  // 历史窗口：独立 store 实例，从 DB 灌入（模拟 init），删 a
+  const histStore = makeSqliteStore(db);
+  histStore._map.set("lingxi_conversations_v1", db.get("lingxi_conversations_v1"));
+  const hist = bootWindow(histStore);
+  const C2 = hist.WpsAiConversations;
+  C2.deleteById(a.id); // 内部：recordTombstone + 立即 flush + persistExact
+  await new Promise((r) => setTimeout(r, 600));
+  assert.ok(!dbIds(db).includes(a.id), "删除后 DB 不应有 a");
+  assert.ok(JSON.parse(db.get(TOMBSTONE_KEY) || "{}")[a.id], "墓碑应已 flush 到 DB");
+
+  // 主面板发消息：它的 _map 缓存仍含 a，且墓碑不在它的缓存里（复现盲区）
+  assert.ok(C1.listConversations().some((c) => c.id === a.id), "主面板内存仍含 a（盲区前提）");
+  C1.syncMessages([{ role: "user", content: "B2" }]);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.ok(!dbIds(db).includes(a.id), "服务端墓碑过滤应拦住 a 不被 merge 回 DB");
+  assert.ok(dbIds(db).includes(b.id), "b 应仍在");
 });

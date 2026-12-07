@@ -91,3 +91,52 @@ test("mergeObject add：新 key 首次写入整块", { skip: !RUN }, () => {
   const merged = kv.mergeObject({ key: "U2", mode: "add", patch: { "q::n": { input: 4, calls: 1, lastAt: 7 } } });
   assert.deepStrictEqual(merged["q::n"], { input: 4, calls: 1, lastAt: 7 });
 });
+
+// ---- 删除复活：服务端墓碑过滤 ----
+// 场景：窗口 A 删掉对话 a（记墓碑 + persistExact），窗口 B 内存里还留着旧 a，
+// B 后续 mergeList 会把 a upsert 回来。前端 store._map 互相看不见墓碑，
+// 必须由服务端在合并时读同库墓碑过滤。
+test("mergeList：conversations 墓碑过滤已删条目（删除复活防线）", { skip: !RUN }, () => {
+  kv.clear({});
+  // 磁盘里已有 a、b 两条对话（窗口 B 上次 flush 的）
+  kv.batch({ sets: [{ key: "lingxi_conversations_v1", value: JSON.stringify([
+    { id: "a", updatedAt: 100 }, { id: "b", updatedAt: 200 }
+  ]) }] });
+  // 窗口 A 删 a：写墓碑到同库
+  kv.batch({ sets: [{ key: "lingxi_conversations_deleted_v1", value: JSON.stringify({ a: 500 }) }] });
+  // 窗口 B 后续 mergeList，items 里仍带着旧 a → 服务端必须把 a 拦下
+  const merged = kv.mergeList({ key: "lingxi_conversations_v1", idKey: "id", tsKey: "updatedAt", items: [{ id: "a", updatedAt: 100 }, { id: "b", updatedAt: 250 }] });
+  const ids = merged.map((x) => x.id);
+  assert.ok(!ids.includes("a"), "已删条目 a 不应被 merge 回来");
+  assert.ok(ids.includes("b"), "未删条目 b 保留");
+});
+
+test("mergeList：墓碑后 updatedAt 更晚的条目放行（删除后新写入）", { skip: !RUN }, () => {
+  kv.clear({});
+  kv.batch({ sets: [
+    { key: "lingxi_conversations_v1", value: JSON.stringify([{ id: "a", updatedAt: 100 }]) },
+    { key: "lingxi_conversations_deleted_v1", value: JSON.stringify({ a: 500 }) }
+  ] });
+  // 删除后（500）又有新写入（600）→ 用户可能重新打开了同一 id，放行
+  const merged = kv.mergeList({ key: "lingxi_conversations_v1", idKey: "id", tsKey: "updatedAt", items: [{ id: "a", updatedAt: 600 }] });
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, "a");
+});
+
+test("mergeList：其他 key 不受墓碑影响（只有 conversations 过滤）", { skip: !RUN }, () => {
+  kv.clear({});
+  kv.batch({ sets: [
+    { key: "other_list", value: JSON.stringify([{ id: "a", ts: 1 }]) },
+    { key: "lingxi_conversations_deleted_v1", value: JSON.stringify({ a: 500 }) }
+  ] });
+  const merged = kv.mergeList({ key: "other_list", idKey: "id", tsKey: "ts", items: [{ id: "a", ts: 2 }] });
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, "a");
+});
+
+test("mergeList：无墓碑时 conversations 正常合并", { skip: !RUN }, () => {
+  kv.clear({});
+  kv.batch({ sets: [{ key: "lingxi_conversations_v1", value: JSON.stringify([{ id: "a", updatedAt: 100 }]) }] });
+  const merged = kv.mergeList({ key: "lingxi_conversations_v1", idKey: "id", tsKey: "updatedAt", items: [{ id: "b", updatedAt: 200 }] });
+  assert.equal(merged.length, 2);
+});

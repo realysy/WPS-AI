@@ -75,6 +75,22 @@ function addMerge(a, b) {
 
 // 服务端原子 read-modify-write：按 idKey 去重 upsert，冲突时留 tsKey 更大的（incoming 平局胜），整表回写。
 // 多宿主共用同一 DB，合并放在这里（DB 的唯一属主）才不会互相覆盖对方的写入。
+//
+// 墓碑过滤（tombstone）：conversations 场景下，窗口 A 删掉某条（persistExact 整表覆盖）后，
+// 窗口 B 内存里仍留着旧条目，B 后续 mergeList 会把它 upsert 回来（「删除复活」bug）。
+// 前端各自的 store._map 缓存互相看不见（getItem 只读本地），墓碑靠前端过滤拦不住。
+// 所以在服务端做：mergeList 时同库读 tombstoneKey（{id: deletedAtMs}），把墓碑里的条目
+// 从合并结果中剔除；只有 updatedAt 晚于删除时间的条目（删除后确有新写入）才放行。
+// 前端 deleteById 负责把墓碑写到同库（TOMBSTONE_KEY），服务端在这里消费。
+const CONV_TOMBSTONE_KEY = "lingxi_conversations_deleted_v1";
+function loadTombstonesFromDb(db) {
+  try {
+    const row = db.prepare("SELECT value FROM kv WHERE key=?").get(CONV_TOMBSTONE_KEY);
+    if (!row || !row.value) return null;
+    const p = JSON.parse(row.value);
+    return (p && typeof p === "object" && !Array.isArray(p)) ? p : null;
+  } catch (e) { return null; }
+}
 function mergeList({ key, items = [], idKey = "id", tsKey } = {}) {
   if (typeof key !== "string" || !key) throw new Error("mergeList 缺少 key");
   const db = getDb();
@@ -94,6 +110,18 @@ function mergeList({ key, items = [], idKey = "id", tsKey } = {}) {
       if ((Number(it[tsKey]) || 0) >= (Number(prev[tsKey]) || 0)) byId.set(it[idKey], it);
     }
     let merged = Array.from(byId.values());
+    // 墓碑过滤：conversations 列表场景，剔除已被删除且删除后无新写入的条目
+    if (key === "lingxi_conversations_v1") {
+      const tomb = loadTombstonesFromDb(db);
+      if (tomb) {
+        merged = merged.filter((c) => {
+          if (!c || c[idKey] == null) return true;
+          const delAt = tomb[c[idKey]];
+          if (delAt == null) return true;
+          return tsKey ? ((Number(c[tsKey]) || 0) > Number(delAt)) : false;
+        });
+      }
+    }
     if (tsKey) merged.sort((a, b) => (Number(a[tsKey]) || 0) - (Number(b[tsKey]) || 0));
     const up = db.prepare("INSERT INTO kv(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at");
     up.run(key, JSON.stringify(merged), now);
