@@ -135,18 +135,29 @@
   }
 
   // 启动时主动尝试用 token 解一次：如果上次 AI session 没干净清掉保护,这里能自救
+  // 修 dirty-on-load：Unprotect / 删自定义属性都是对文档的修改，会把刚打开（Saved=true）的
+  // 文档标成「已编辑未保存」。这里先快照 Saved，清完还原——用户没改过的文档不该因为
+  // 我们的启动清理背上脏标记。原来就是 false（用户本来有未存改动）则保持 false 不动。
+  function restoreSavedFlag(doc, prev) {
+    if (prev !== true) return;
+    try { doc.Saved = true; } catch (e) { /* 部分宿主只读，失败就接受 dirty */ }
+  }
+
   function clearStaleWordLock() {
     try {
       const app = getApp();
       const doc = app?.ActiveDocument;
       if (!doc) return;
+      let prevSaved = null;
+      try { prevSaved = doc.Saved; } catch (e) { prevSaved = null; }
       if (doc.ProtectionType != null && doc.ProtectionType !== WD_NO_PROTECTION) {
         // 修 B33：只清带我们标记的残留锁，绝不碰用户自己的无密码保护。
         if (hasOurMarker(doc)) {
           try {
             doc.Unprotect(LOCK_TOKEN);
             setOurMarker(doc, false);
-            console.log("[doc-lock] 清理了上次残留的 AI 锁定");
+            restoreSavedFlag(doc, prevSaved);
+            console.log("[doc-lock] 清理了上次残留的 AI 锁定（已还原 Saved 标志）");
           } catch (e) { /* 忽略 */ }
         }
       }
