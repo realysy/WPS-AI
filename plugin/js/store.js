@@ -7,6 +7,7 @@
   // 受管 key：迁移 + 由 store 托管。跨窗 IPC / 端口 key 不在内。
   const MANAGED_KEYS = [
     "lingxi_conversations_v1", "lingxi_current_conversation_v1",
+    "lingxi_conversations_deleted_v1", // 删除墓碑：跨窗口同步删除记录，防已删对话被旧内存 merge 回来
     "lingxi_history_v1", "lingxi_history_turns_v1",
     "lingxi_material_library_v1",
     "lingxi_skills_user_v1", "lingxi_skills_enabled_v1", "lingxi_skills_cloud_v1",

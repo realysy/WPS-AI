@@ -3906,6 +3906,12 @@
         try { imageModelsByProvider = ev.newValue ? (JSON.parse(ev.newValue) || {}) : {}; } catch (e) {}
         try { renderImageProvidersList(); } catch (e) {}
       }
+      // 独立历史窗口/别的窗格删了对话（墓碑或对话列表变化）→ 本窗口内存同步重读，
+      // 否则本窗口后续 persist(mergeList) 会把已删对话 upsert 回 store（删除复活 bug）。
+      // 注意仅在非输入法组词/非打字时同步（reloadFromStore 是纯内存读，无 COM 调用，安全）。
+      if (ev.key === "lingxi_conversations_v1" || ev.key === "lingxi_conversations_deleted_v1") {
+        try { global.WpsAiConversations?.reloadFromStore?.(); } catch (e) {}
+      }
     });
   }
 

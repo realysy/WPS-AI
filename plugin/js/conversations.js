@@ -27,6 +27,14 @@
 
   const STORAGE_KEY = "lingxi_conversations_v1";
   const CURRENT_KEY = "lingxi_current_conversation_v1";
+  // 删除墓碑：记录已删除对话的 id → 删除时间戳。
+  // 背景：删除走 persistExact（整表覆盖），但其他窗口（主面板/独立历史窗/多宿主窗格）
+  // 内存里仍留着旧数组，它们后续任何 persist() 走 mergeList（upsert-only）会把已删对话
+  // 原样 merge 回 store —— 表现为「删掉的历史对话复活」。墓碑让 merge 前先过滤：
+  // 墓碑里的 id 一律不写回；只有 updatedAt 晚于删除时间的条目（删除后真有新写入）才放行。
+  const TOMBSTONE_KEY = "lingxi_conversations_deleted_v1";
+  // 墓碑上限：超过就清最旧的，防止无限增长（正常使用到不了这个量级）
+  const TOMBSTONE_MAX = 500;
   const MAX_CONVS = 50;
   const TITLE_MAX_LEN = 40;
   const TODO_STATUSES = new Set(["pending", "in_progress", "completed", "failed", "skipped"]);
@@ -125,6 +133,10 @@
 
   function persistNow() {
     let p;
+    // 先过滤墓碑：本窗口内存里可能还留着其他窗口刚删的对话（deleteById 只 notify 本窗口），
+    // 直接 mergeList 会把已删对话 upsert 回 store（复活 bug）。过滤后只写还活着的。
+    const live = filterTombstoned(conversations);
+    if (live !== conversations) conversations = live;
     try { p = global.WpsAiStore.mergeList(STORAGE_KEY, conversations, "id", "updatedAt"); } catch (e) { return; }
     Promise.resolve(p).then((arr) => {
       if (Array.isArray(arr)) {
@@ -153,6 +165,46 @@
 
   function loadCurrentId() {
     try { return global.WpsAiStore.getItem(CURRENT_KEY) || null; } catch (e) { return null; }
+  }
+
+  // ---- 删除墓碑 ----
+  // 读墓碑表（{ id: deletedAtMs }）。读失败返回空对象，不阻塞主流程。
+  function loadTombstones() {
+    try {
+      const raw = global.WpsAiStore.getItem(TOMBSTONE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    } catch (e) { return {}; }
+  }
+
+  // 记录删除。fire-and-forget：墓碑写失败只影响这次防复活，不影响删除本身。
+  function recordTombstone(id) {
+    if (!id) return;
+    try {
+      const t = loadTombstones();
+      t[id] = Date.now();
+      // 超限清最旧的（按 deletedAt 排序），防止无限增长
+      const ids = Object.keys(t);
+      if (ids.length > TOMBSTONE_MAX) {
+        ids.sort((x, y) => (Number(t[x]) || 0) - (Number(t[y]) || 0));
+        for (const k of ids.slice(0, ids.length - TOMBSTONE_MAX)) delete t[k];
+      }
+      global.WpsAiStore.setItem(TOMBSTONE_KEY, JSON.stringify(t));
+    } catch (e) {}
+  }
+
+  // merge 前过滤：墓碑里的 id 一律剔除，除非 updatedAt 晚于删除时间（删除后又有新写入）。
+  // 没有墓碑时原样返回，零开销。
+  function filterTombstoned(items) {
+    const t = loadTombstones();
+    const ids = Object.keys(t);
+    if (!ids.length || !Array.isArray(items)) return items;
+    return items.filter((c) => {
+      if (!c || c.id == null) return true;
+      const delAt = t[c.id];
+      if (delAt == null) return true;
+      return (Number(c.updatedAt) || 0) > Number(delAt);
+    });
   }
 
   function persistCurrentId() {
@@ -401,7 +453,10 @@
   }
 
   function deleteById(id) {
+    const existed = conversations.some((c) => c.id === id);
     conversations = conversations.filter((c) => c.id !== id);
+    // 记墓碑：其他窗口的旧内存数组后续 persist(mergeList) 时，靠它拦住已删对话不被写回
+    if (existed) recordTombstone(id);
     if (currentId === id) {
       currentId = null;
       persistCurrentId();
