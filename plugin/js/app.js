@@ -6113,7 +6113,9 @@
     div.dataset.copyText = opts.copyText != null ? opts.copyText : (text || "");
 
     els.chatStream.appendChild(div);
-    els.chatStream.scrollTop = els.chatStream.scrollHeight;
+    // appendChatMsg 也可能发生在流式过程中（err 提示/状态消息），同样走跟随门控；
+    // 非流式场景（本地意图回复、错误提示）chatStickToBottom 默认为 true，不受影响。
+    if (typeof chatStickToBottom === "undefined" || chatStickToBottom) els.chatStream.scrollTop = els.chatStream.scrollHeight;
     return div;
   }
 
@@ -6237,7 +6239,8 @@
     div.appendChild(body);
 
     els.chatStream.appendChild(div);
-    els.chatStream.scrollTop = els.chatStream.scrollHeight;
+    // 流式过程中工具间隙弹出的 thinking 气泡也走跟随门控，别把翻历史的用户拽回底部
+    chatFollowBottom();
   }
 
   function hideThinking() {
@@ -9382,6 +9385,7 @@
     const stopNode = global.WpsAiChatTimeline.renderErrorMessage("（已停止）");
     if (els.chatStream) {
       els.chatStream.appendChild(stopNode);
+      // 用户主动点停止：不管当前在哪都回到底部看这条提示（显式用户意图，优先于跟随状态）
       els.chatStream.scrollTop = els.chatStream.scrollHeight;
     }
   }
@@ -10154,7 +10158,9 @@
               setTimeout(() => { setProgressStatus(null); }, 500);
               break;
         }
-        try { if (els.chatStream) els.chatStream.scrollTop = els.chatStream.scrollHeight; } catch (e) {}
+        // 流式跟随：经 chatStickToBottom 门控。之前这里是 switch 后无条件强制拉底，
+        // 每个 chunk 都会把往上翻历史的用户拽回底部（跟随式滚动等于没做）。
+        try { chatFollowBottom(); } catch (e) {}
       };
 
       // 包一层重试：网络/5xx/429 等瞬时错误时透明重试，最多 MAX_CHAT_RETRY_ATTEMPTS 次。
@@ -10244,6 +10250,7 @@
         const errNode = global.WpsAiChatTimeline.renderErrorMessage(friendly || `错误：${error.message || error}`);
         if (els.chatStream) {
           els.chatStream.appendChild(errNode);
+          // 本轮报错收尾：回到底部让用户看到错误（轮次结束，非流式中途，不门控）
           els.chatStream.scrollTop = els.chatStream.scrollHeight;
         }
       }
